@@ -1,0 +1,21 @@
+{
+  "name": "xcento-store",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Loja online Xcento Aromas (Angola). Node.js nativo, sem dependências de execução.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server.ts",
+    "dev": "node --watch server.ts",
+    "test": "node --test --test-concurrency=1 tests/",
+    "typecheck": "tsc --noEmit",
+    "create-admin": "node tools/create-admin.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.3"
+  }
+}
