@@ -85,7 +85,8 @@ Todas as rotas que alteram estado exigem o token CSRF no cabeçalho `x-csrf-toke
 
 Segue o pipeline da skill 10k-websites:
 
-- O vídeo (`public/assets/videos/hero-scrub.mp4`, reencodado sem áudio e com fotogramas-chave frequentes, cerca de 3 por segundo, para procuras rápidas) é descarregado em blob com anel de progresso; o poster aparece primeiro.
+- O vídeo é carregado em streaming (pedidos por intervalos): o scroll comanda-o assim que chega o primeiro fotograma e o resto descarrega em fundo, com um anel que mostra o progresso. O poster aparece primeiro. Antes era descarregado inteiro para um blob, e com ligações lentas o hero ficava parado durante 10 a 20 s.
+- Há três ficheiros. `hero-scrub-lite.mp4` (432×768, só fotogramas-chave, 3,8 MB) vai para aparelhos com 4 núcleos ou menos, ou 2 GB de RAM ou menos. `hero-scrub.mp4` (720×1280, 5,5 MB) vai para ecrãs grandes com boa ligação. `hero-scrub-m.mp4` (540×960, 3,3 MB) vai para os restantes.
 - O scroll define um alvo; a posição segue-o com interpolação independente da taxa de fotogramas; as procuras no vídeo são serializadas (nunca mais de uma pendente).
 - Quatro capítulos de legenda partilham o mesmo bloco no canto inferior esquerdo (índice 01–04, título, texto de apoio e, no último, os botões). Cada capítulo substitui o anterior no mesmo lugar, com as palavras a subir uma a uma. Tamanhos contidos (título de 22 a 30 px, apoio de 15 px, índice de 12 px); um degradê escurece só o canto do texto e, nos ecrãs ao alto, a base.
 - O scrub funciona em todos os dispositivos (desktop, tablet e telemóvel, ao alto ou deitado). A fonte é o ficheiro original `Video scroll.mp4` (cópia em `assets-src/video/scroll-video-original.mp4`).

@@ -1,6 +1,7 @@
 // Hero com scrub do vídeo por scroll (padrão 10k-websites: references/scrub-pipeline.md).
 // Vídeos: hero-scrub.mp4 (720×1280, GOP 8) para desktop; hero-scrub-m.mp4 (540×960, GOP 4, 3,3 MB)
-// para ecrãs tácteis e estreitos, onde procuras mais curtas tornam o scrub fluido. Ambos sem áudio.
+// para ecrãs tácteis e estreitos; hero-scrub-lite.mp4 (432×768, só fotogramas-chave, 3,8 MB) para
+// aparelhos modestos. Todos sem áudio.
 
 const hero = document.querySelector('[data-hero]');
 if (hero) init();
@@ -14,9 +15,15 @@ function init() {
   const railBox = rail?.parentElement;
   const cue = hero.querySelector('[data-cue]');
   const small = matchMedia('(max-width: 900px), (pointer: coarse)').matches;
-  const VIDEO_URL = small ? '/assets/videos/hero-scrub-m.mp4' : '/assets/videos/hero-scrub.mp4';
+  // Aparelhos modestos (≤ 4 núcleos ou ≤ 2 GB): vídeo só com fotogramas-chave, para cada procura
+  // descodificar um único fotograma; sem isto o scrub fica preso em portáteis e telemóveis fracos.
+  const lite = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 2;
+  // HD (5,5 MB) só em ecrãs grandes com boa ligação; nos restantes, a versão de 3,3 MB chega e carrega mais depressa.
+  const conn = navigator.connection;
+  const fast = !conn || ((conn.effectiveType ?? '4g') === '4g' && (conn.downlink ?? 10) >= 5);
+  const hd = !lite && !small && fast && innerHeight * devicePixelRatio > 1000;
+  const VIDEO_URL = lite ? '/assets/videos/hero-scrub-lite.mp4' : hd ? '/assets/videos/hero-scrub.mp4' : '/assets/videos/hero-scrub-m.mp4';
   const POSTER_URL = '/assets/videos/hero-poster.webp';
-  const VIDEO_BYTES = small ? 3300451 : 5470497; // tamanho real: usado se faltar Content-Length
 
   // Condição do hero estático. Tem de coincidir EXACTAMENTE com o CSS e src/views/home.ts.
   // A poupança de dados é tratada à parte (fica o poster, com as legendas a seguir o scroll).
@@ -118,53 +125,38 @@ function init() {
     if (heroOnScreen && scrubOn) onScroll();
   }).observe(hero);
 
-  // ---------- carregamento do vídeo (Blob em streaming, com anel e vigilante) ----------
+  // ---------- carregamento do vídeo em streaming ----------
+  // O vídeo é pedido directamente (a CDN aceita pedidos por intervalos): o primeiro fotograma chega em
+  // instantes e o scroll passa logo a comandá-lo, enquanto o resto descarrega em fundo. Antes esperava-se
+  // pelo ficheiro inteiro, e com ligações lentas o hero ficava parado durante 10 a 20 segundos.
   let initDone = false;
   function initHeroOnce() {
     if (initDone) return;
     initDone = true;
     posterLayer.style.backgroundImage = `url('${POSTER_URL}')`;
-    // Poupança de dados activa: não descarrega os 5 MB do vídeo; o poster e as legendas continuam.
+    // Poupança de dados activa: não descarrega o vídeo; o poster e as legendas continuam.
     if (navigator.connection?.saveData) { failVideo(); return; }
-    let started = false;
-    const startBlobFetch = () => { if (started) return; started = true; loadHeroBlob().catch(failVideo); };
-    const posterImg = new Image();
-    posterImg.onload = startBlobFetch;
-    posterImg.onerror = startBlobFetch;
-    posterImg.src = POSTER_URL;
-    setTimeout(startBlobFetch, 4000);
+    streamVideo();
   }
-  async function loadHeroBlob() {
-    const ctrl = new AbortController();
-    let watchdog = setTimeout(() => ctrl.abort(), 20000);
-    const res = await fetch(VIDEO_URL, { priority: 'low', signal: ctrl.signal });
-    if (!res.ok || !res.body) throw new Error('vídeo indisponível');
-    const total = Number(res.headers.get('Content-Length')) || VIDEO_BYTES;
-    const reader = res.body.getReader();
-    const chunks = [];
-    let got = 0, lastRing = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
+  function streamVideo() {
+    const watchdog = setTimeout(() => { if (!videoReady) failVideo(); }, 25000);
+    // o anel mostra quanto do vídeo já está descarregado
+    video.addEventListener('progress', () => {
+      if (!video.duration || !video.buffered.length) return;
+      const frac = Math.min(1, video.buffered.end(video.buffered.length - 1) / video.duration);
+      ring?.style.setProperty('--ld', String(Math.round(126 * (1 - frac))));
+    });
+    video.addEventListener('loadeddata', () => {
       clearTimeout(watchdog);
-      watchdog = setTimeout(() => ctrl.abort(), 20000);
-      chunks.push(value);
-      got += value.length;
-      const frac = Math.min(1, got / total);
-      const now = performance.now();
-      if (now - lastRing > 100 || frac === 1) { lastRing = now; ring?.style.setProperty('--ld', String(Math.round(126 * (1 - frac)))); }
-    }
-    clearTimeout(watchdog);
-    ring?.style.setProperty('--ld', '0');
-    video.src = URL.createObjectURL(new Blob(chunks, { type: 'video/mp4' }));
-    video.load();
-    video.addEventListener('canplay', () => {
       videoReady = true;
+      stage.classList.add('video-ready');
       // Safari em iOS só pinta fotogramas procurados depois de o vídeo ter tocado uma vez (está sem som).
       video.play()?.then(() => { video.pause(); requestSeek(shown * video.duration); }).catch(() => {});
       requestSeek(heroProgress() * video.duration);
-      stage.classList.add('video-ready');
     }, { once: true });
+    video.preload = 'auto';
+    video.src = VIDEO_URL;
+    video.load();
   }
   function failVideo() {
     stage.classList.add('video-failed');  // o poster e as legendas continuam: a página fica completa
