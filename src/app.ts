@@ -15,6 +15,9 @@ const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'DELETE']);
 // Webhooks de pagamento não têm cookie nem token: são autenticados por assinatura HMAC.
 const CSRF_EXEMPT = /^\/api\/payments\/webhook\/[a-z0-9-]+\/?$/;
+// Em modo só de consulta (sem base de dados persistente) continuam permitidos os pedidos que não gravam nada.
+const READONLY_ALLOWED = /^\/api\/(cart\/quote|auth\/logout)\/?$/;
+const READONLY_MESSAGE = `As encomendas e contas online ainda não estão activas nesta versão do site. Encomende pelo WhatsApp ${config.contact.phones[0]}.`;
 
 export function createApp(): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   const router = new Router();
@@ -54,6 +57,10 @@ export function createApp(): (req: IncomingMessage, res: ServerResponse) => Prom
       if ((ctx.method === 'GET' || ctx.method === 'HEAD') && serveStatic(ctx)) return;
 
       if (isApi && !hit(`api:${ctx.ip}`, LIMITS.api)) throw new HttpError(429, 'Demasiados pedidos. Aguarde um momento.');
+
+      if (config.readOnlyCommerce && STATE_CHANGING.has(ctx.method) && !READONLY_ALLOWED.test(ctx.path)) {
+        throw new HttpError(503, READONLY_MESSAGE);
+      }
 
       loadSession(ctx);
       ensureCsrf(ctx);

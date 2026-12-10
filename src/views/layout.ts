@@ -10,11 +10,22 @@ import { icon, diamond } from './icons.ts';
 // Versão dos activos (hash do conteúdo de CSS e JS) para cache longa e invalidação correcta.
 function assetVersion(): string {
   const h = createHash('sha256');
-  for (const d of ['public/css', 'public/js']) {
-    const dir = join(ROOT, d);
-    for (const f of readdirSync(dir).sort()) h.update(readFileSync(join(dir, f)));
+  try {
+    for (const d of ['public/css', 'public/js']) {
+      const dir = join(ROOT, d);
+      for (const f of readdirSync(dir).sort()) h.update(readFileSync(join(dir, f)));
+    }
+  } catch {
+    // Na Vercel os estáticos são servidos pela CDN e podem não estar junto da função: usa o commit.
+    return (process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || 'v1').slice(0, 10);
   }
   return h.digest('hex').slice(0, 10);
+}
+
+/** Aviso mostrado onde se grava algo, quando o site corre sem base de dados persistente. */
+export function readOnlyNotice(): SafeHtml {
+  if (!config.readOnlyCommerce) return html``;
+  return html`<p class="note note--warn" role="status">${icon('chat')}<span>As encomendas e contas online ainda não estão activas nesta versão do site. Para encomendar, fale connosco pelo <a href="https://wa.me/${config.contact.whatsapp}" rel="noopener" target="_blank">WhatsApp</a> ou ligue ${config.contact.phones[0]}.</span></p>`;
 }
 const PROD_V = assetVersion();
 /** Em produção a versão é fixa; em desenvolvimento é recalculada para reflectir edições sem reiniciar. */

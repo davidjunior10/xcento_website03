@@ -112,3 +112,13 @@ As consultas usam SQL padrão e parâmetros posicionais. A migração implica:
 2. Trocar os marcadores `?` por `$1, $2…`, `INSERT OR IGNORE` por `ON CONFLICT DO NOTHING` e `datetime('now')` por `now()`.
 3. Manter a actualização condicional de stock (`WHERE stock >= ?`) e as transacções; com PostgreSQL podem passar a assíncronas.
 4. Correr `npm test` contra a nova base de dados.
+
+## Publicação na Vercel
+
+O repositório inclui `vercel.json` e `api/index.mjs`:
+
+- **Estáticos e função.** `public/` é servida pela CDN da Vercel. Todos os outros pedidos (páginas e `/api/*`) são reescritos para a função `api/index.mjs`, que carrega a aplicação de `src/`. O Node 24 remove os tipos do TypeScript ao carregar, por isso não há passo de compilação.
+- **Base de dados.** Fica em `/tmp/xcento.db` e o catálogo é semeado no arranque de cada instância. Na Vercel, `/tmp` apaga-se e não é partilhado entre instâncias.
+- **Modo só de consulta.** Por isso, e enquanto não houver uma base de dados persistente, o site entra em modo só de consulta. Catálogo, produto, carrinho, favoritos e vídeo funcionam normalmente. Encomendas, contas, moradas, newsletter e contactos são recusados com uma mensagem que encaminha para o WhatsApp, e o checkout e as páginas de conta mostram esse aviso. Assim nenhuma encomenda se perde em silêncio.
+- **URL pública.** Vem de `VERCEL_PROJECT_PRODUCTION_URL`. Com um domínio próprio, define `PUBLIC_BASE_URL` (por exemplo `https://xcento.ao`) nas variáveis de ambiente do projecto.
+- **Ligar encomendas e contas.** É preciso migrar o armazenamento para uma base de dados alojada (por exemplo Turso/libSQL ou Postgres) ou alojar o servidor Node num serviço com disco persistente. Nesse caso o `npm start` funciona tal como está, com `PUBLIC_BASE_URL` e HTTPS.

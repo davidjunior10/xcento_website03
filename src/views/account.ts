@@ -4,13 +4,13 @@ import { STATUS_LABEL, type OrderView } from '../db/orders.ts';
 import { PROVINCES } from '../security/validate.ts';
 import { html, raw, kz, date, type SafeHtml } from './html.ts';
 import { icon, diamond } from './icons.ts';
-import { layout } from './layout.ts';
+import { layout, readOnlyNotice } from './layout.ts';
 
 function authShell(ctx: Ctx, title: string, path: string, inner: SafeHtml): string {
   const body = html`
 <section class="auth">
   <div class="auth__art" aria-hidden="true"><img src="/assets/products/transparent/black-bonsoir.webp" alt="" width="450" height="660" decoding="async"></div>
-  <div class="auth__card">${inner}</div>
+  <div class="auth__card">${readOnlyNotice()}${inner}</div>
 </section>`;
   return layout(ctx, { title, description: 'Área de cliente Xcento Aromas.', path, noindex: true, bodyClass: 'counter' }, body);
 }

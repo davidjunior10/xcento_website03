@@ -6,7 +6,7 @@ import { STATUS_LABEL, type OrderView } from '../db/orders.ts';
 import { PROVINCES } from '../security/validate.ts';
 import { html, raw, kz, date, type SafeHtml } from './html.ts';
 import { icon, diamond } from './icons.ts';
-import { layout } from './layout.ts';
+import { layout, readOnlyNotice } from './layout.ts';
 
 export function cartPage(ctx: Ctx): string {
   const body = html`
@@ -51,6 +51,7 @@ export function checkoutPage(ctx: Ctx, providers: PaymentProvider[], addresses: 
 
   <div class="co">
     <form class="co__form" data-checkout novalidate>
+      ${readOnlyNotice()}
       ${!u ? html`<p class="note">${icon('user')}<span>Já tem conta? <a href="/conta/entrar?next=/checkout">Entre</a> para guardar a encomenda no seu histórico. Pode também continuar sem conta.</span></p>` : ''}
 
       <fieldset class="co__sec">

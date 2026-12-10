@@ -4,3 +4,4 @@ var/
 .env.*
 !.env.example
 *.log
+.vercel/
