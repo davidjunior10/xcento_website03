@@ -18,6 +18,9 @@ function split(text: string, cls = ''): SafeHtml {
   return html`<span class="sr">${text}</span><span class="split ${cls}" aria-hidden="true">${text.split(' ').map((w, i) => html`<span class="w" data-i="${i}">${w}</span> `)}</span>`;
 }
 
+/** Índice do capítulo da legenda: 01 — 04. */
+const idx = (n: number): SafeHtml => html`<span>${String(n).padStart(2, '0')}</span><span class="cap__rule"></span><span class="cap__total">04</span>`;
+
 function hero(): SafeHtml {
   return html`
 <section class="hero" data-hero aria-label="Apresentação Xcento Aromas">
@@ -34,35 +37,31 @@ function hero(): SafeHtml {
       <svg class="hero__ring" data-ring viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="126"/></svg>
     </div>
 
-    <div class="band band--open" data-band data-a="0" data-b="0.2" data-fx="drift">
-      <div class="band__l"><img class="band__logo" src="/assets/branding/logo-lockup.webp" width="360" height="204" alt="Xcento Aromas"></div>
-      <div class="band__r">
-        <p class="band__t">${split('A casa ganha uma assinatura.')}</p>
-        <p class="band__s">Difusores de aromas em varetas.</p>
-      </div>
+    <div class="band band--open" data-band data-a="0" data-b="0.2">
+      <p class="cap__idx" aria-hidden="true">${idx(1)}</p>
+      <p class="cap__t">${split('A casa ganha uma assinatura.')}</p>
+      <p class="cap__s">Difusores de aromas em varetas.</p>
     </div>
 
-    <div class="band" data-band data-a="0.24" data-b="0.46" data-fx="weave">
-      <div class="band__l"><p class="band__t band__t--xl">${split('Ouro líquido.')}</p></div>
-      <div class="band__r"><p class="band__s band__s--lg">Vidro transparente, tampa dourada e um laço de gorgorão em cada frasco.</p></div>
+    <div class="band" data-band data-a="0.24" data-b="0.46">
+      <p class="cap__idx" aria-hidden="true">${idx(2)}</p>
+      <p class="cap__t">${split('Ouro líquido.')}</p>
+      <p class="cap__s">Vidro transparente, tampa dourada e um laço de gorgorão em cada frasco.</p>
     </div>
 
-    <div class="band" data-band data-a="0.5" data-b="0.72" data-fx="depth">
-      <div class="band__l"><p class="band__t band__t--xl">${split('Aroma contínuo,')}</p></div>
-      <div class="band__r"><p class="band__t band__t--xl">${split('sem chama, sem fios.')}</p></div>
+    <div class="band" data-band data-a="0.5" data-b="0.72">
+      <p class="cap__idx" aria-hidden="true">${idx(3)}</p>
+      <p class="cap__t">${split('Aroma contínuo, sem chama, sem fios.')}</p>
     </div>
 
-    <div class="band band--settle" data-band data-a="0.78" data-b="1" data-fx="rise">
-      <div class="band__l">
-        <h1 class="band__t band__t--xl">${split('Liberte o aroma.')}</h1>
-      </div>
-      <div class="band__r">
-        <p class="band__s band__s--lg band__sub">Quatro difusores, de 130 a 270 ml, para cada divisão da casa.</p>
-        <p class="band__cta">
-          <a class="btn btn--gold" href="/loja">Ver a colecção ${icon('arrow')}</a>
-          <a class="btn btn--line" href="/produto/black-orkid">Black Orkid</a>
-        </p>
-      </div>
+    <div class="band band--settle" data-band data-a="0.78" data-b="1">
+      <p class="cap__idx" aria-hidden="true">${idx(4)}</p>
+      <h1 class="cap__t">${split('Liberte o aroma.')}</h1>
+      <p class="cap__s">Quatro difusores, de 130 a 270 ml, para cada divisão da casa.</p>
+      <p class="cap__cta">
+        <a class="btn btn--gold" href="/loja">Ver a colecção ${icon('arrow')}</a>
+        <a class="btn btn--line" href="/produto/black-orkid">Black Orkid</a>
+      </p>
     </div>
 
     <div class="hero__rail" aria-hidden="true"><span class="hero__rail-fill" data-rail></span>${diamond('hero__rail-dmd')}</div>

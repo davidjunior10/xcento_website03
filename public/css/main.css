@@ -216,45 +216,36 @@ body.is-home .hdr.is-solid { background: rgba(28, 4, 7, .92); border-bottom-colo
 .hero__ring circle { stroke-dashoffset: var(--ld, 126); transition: stroke-dashoffset .2s linear; }
 .hero__stage.video-ready .hero__ring, .hero__stage.video-failed .hero__ring { opacity: 0; }
 /* base scrim global: nenhum fotograma fica cru por trás do texto */
-.hero__stage::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(ellipse 120% 90% at 50% 45%, rgba(18, 2, 5, 0) 35%, rgba(18, 2, 5, .62) 100%); }
+.hero__stage::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(ellipse 75% 62% at 0% 100%, rgba(18, 2, 5, .8) 0%, rgba(18, 2, 5, .42) 42%, rgba(18, 2, 5, 0) 72%), radial-gradient(ellipse 120% 90% at 50% 45%, rgba(18, 2, 5, 0) 45%, rgba(18, 2, 5, .5) 100%); }
 
-.band { position: absolute; inset: 0; z-index: 2; display: grid; grid-template-columns: 1fr calc(100svh * 9 / 16 * .78) 1fr; align-items: center; padding: var(--hdr-h) var(--gutter) 10vh; pointer-events: none; opacity: 0; text-shadow: var(--tshadow); color: var(--on-dark); }
+/* legendas: um único bloco no canto inferior esquerdo. Cada capítulo do vídeo substitui o anterior
+   no mesmo lugar, com o mesmo sistema (Impeccable typeset): índice · título · apoio · acção.
+   Tamanhos contidos: o frasco é o protagonista, o texto acompanha. */
+.band { position: absolute; z-index: 2; left: var(--gutter); bottom: calc(8svh + env(safe-area-inset-bottom)); width: min(24rem, calc(100% - 2 * var(--gutter))); pointer-events: none; opacity: 0; color: var(--on-dark); text-shadow: 0 1px 14px rgba(18, 2, 5, .6); }
 .band--open { opacity: 1; }
 .band a, .band button { pointer-events: auto; }
 .band .btn { text-shadow: none; }
-.band__l { grid-column: 1; justify-self: end; text-align: right; position: relative; }
-.band__r { grid-column: 3; justify-self: start; position: relative; }
-/* scrim de duas colunas: o centro (o frasco) fica intacto */
-.band__l::before, .band__r::before { content: ""; position: absolute; inset: -40% -30%; z-index: -1; pointer-events: none; opacity: calc(.25 + .75 * var(--k, 1));
-  background: radial-gradient(ellipse 60% 55% at 50% 50%, rgba(18, 2, 5, .66) 0%, rgba(18, 2, 5, .44) 46%, rgba(18, 2, 5, 0) 76%); }
-.band__t { font: 400 clamp(1.75rem, 3vw, 2.75rem)/1.12 var(--f-display); max-width: 14ch; }
-.band__l .band__t { margin-left: auto; }
-.band__t--xl { font-size: var(--t-hero); max-width: 9ch; }
-.band__s { margin-top: 1rem; font-size: var(--t-md); color: var(--on-dark-soft); max-width: 30ch; }
-.band__s--lg { font-size: var(--t-lg); line-height: 1.45; max-width: 26ch; color: var(--on-dark); }
-.band__logo { width: clamp(200px, 22vw, 340px); height: auto; margin-left: auto; filter: drop-shadow(0 4px 30px rgba(18, 2, 5, .7)); }
-.band__cta { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.75rem; }
+.cap__idx { display: flex; align-items: center; gap: .75rem; margin-bottom: 1rem; font: 400 .75rem/1 var(--f-display); letter-spacing: .2em; text-transform: uppercase; color: var(--gold-300); font-variant-numeric: tabular-nums; }
+.cap__rule { width: 2.25rem; height: 1px; background: currentColor; opacity: .55; }
+.cap__total { color: var(--on-dark-soft); }
+.cap__t { font: 400 clamp(1.375rem, 1.05rem + .9vw, 1.875rem)/1.22 var(--f-display); letter-spacing: .012em; max-width: 19ch; text-wrap: balance; }
+.cap__s { margin-top: .75rem; font: 400 .9375rem/1.62 var(--f-body); letter-spacing: .012em; color: var(--on-dark-soft); max-width: 34ch; text-wrap: pretty; }
+.cap__cta { display: flex; flex-wrap: wrap; gap: .625rem; margin-top: 1.25rem; }
+.cap__cta .btn { min-height: 44px; padding-inline: 1.15rem; font-size: var(--t-xs); letter-spacing: .14em; }
 .split { display: inline; }
 .w { display: inline-block; will-change: transform, opacity; }
 
-/* entradas (só transform e opacity, guiadas por --k; reversíveis) */
-[data-fx="drift"] .w { --kc: clamp(0, (var(--k, 0) - var(--th, 0)) * 2.8, 1); opacity: var(--kc); transform: translateY(calc((1 - var(--kc)) * -24px)); }
-[data-fx="drift"] .band__logo, [data-fx="drift"] .band__s { opacity: clamp(0, (var(--k, 0) - .2) * 2, 1); }
-/* weave: palavras alternam de cima e de baixo, como o ouro a envolver o frasco */
-[data-fx="weave"] .w { --kc: clamp(0, (var(--k, 0) - var(--th, 0)) * 2.6, 1); opacity: var(--kc); transform: translateY(calc((1 - var(--kc)) * var(--jy, 0px))); }
-[data-fx="weave"] .band__s { opacity: clamp(0, (var(--k, 0) - .45) * 3, 1); transform: translateY(calc((1 - clamp(0, (var(--k, 0) - .45) * 3, 1)) * 14px)); }
-/* depth: o aroma aproxima-se, como a névoa que sobe */
-[data-fx="depth"] .w { --kc: clamp(0, (var(--k, 0) - var(--th, 0)) * 2.6, 1); opacity: var(--kc); transform: scale(calc(.82 + .18 * var(--kc))); }
-/* rise: subida palavra a palavra e chegada em três tempos */
-[data-fx="rise"] .w { --kc: clamp(0, (var(--k, 0) - var(--th, 0)) * 2.8, 1); opacity: var(--kc); transform: translateY(calc((1 - var(--kc)) * 28px)); }
-[data-fx="rise"] .band__sub { --ks: clamp(0, (var(--k, 0) - .66) * 4, 1); opacity: var(--ks); transform: translateY(calc((1 - var(--ks)) * 12px)); }
-[data-fx="rise"] .band__cta { --kb: clamp(0, (var(--k, 0) - .78) * 5, 1); opacity: var(--kb); transform: translateY(calc((1 - var(--kb)) * 12px)); }
-.band--settle .band__l::before, .band--settle .band__r::before { background: radial-gradient(ellipse 60% 55% at 50% 45%, rgba(18, 2, 5, .72) 0%, rgba(18, 2, 5, .48) 46%, rgba(18, 2, 5, 0) 76%); }
+/* entrada única, reversível e só com transform/opacity: as palavras sobem um pouco, uma a uma,
+   e o apoio e a acção chegam depois */
+.band .w { --kc: clamp(0, (var(--k, 0) - var(--th, 0)) * 2.8, 1); opacity: var(--kc); transform: translateY(calc((1 - var(--kc)) * .55em)); }
+.band .cap__idx { opacity: clamp(0, var(--k, 0) * 3, 1); }
+.band .cap__s { --ks: clamp(0, (var(--k, 0) - .45) * 3, 1); opacity: var(--ks); transform: translateY(calc((1 - var(--ks)) * 8px)); }
+.band .cap__cta { --kb: clamp(0, (var(--k, 0) - .7) * 4, 1); opacity: var(--kb); transform: translateY(calc((1 - var(--kb)) * 8px)); }
 
 .hero__rail { position: absolute; z-index: 3; right: var(--gutter); top: 50%; width: 1px; height: 26vh; transform: translateY(-50%); background: rgba(214, 179, 110, .22); }
 .hero__rail-fill { position: absolute; inset: 0; background: var(--gold-400); transform-origin: top; transform: scaleY(var(--p, 0)); }
 .hero__rail .dmd { position: absolute; left: 50%; top: 0; width: 9px; height: 9px; margin-left: -4.5px; transform: translateY(calc(var(--p, 0) * 26vh - 50%)); }
-.hero__cue { position: absolute; z-index: 3; left: 50%; bottom: 3.5vh; transform: translateX(-50%); display: grid; justify-items: center; gap: .6rem; font: 400 var(--t-xs)/1 var(--f-display); letter-spacing: .2em; text-transform: uppercase; color: var(--on-dark-soft); transition: opacity .5s var(--ease-out); }
+.hero__cue { position: absolute; z-index: 3; right: var(--gutter); bottom: 3.5vh; display: grid; justify-items: end; gap: .6rem; font: 400 var(--t-xs)/1 var(--f-display); letter-spacing: .2em; text-transform: uppercase; color: var(--on-dark-soft); transition: opacity .5s var(--ease-out); }
 .hero__cue-line { width: 1px; height: 36px; background: linear-gradient(var(--gold-400), transparent); transform-origin: top; animation: cue 2.4s var(--ease-io) -0.8s infinite; }
 @keyframes cue { 0% { transform: scaleY(0); opacity: 1; } 60% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1); opacity: 0; } }
 .hero__cue.is-gone { opacity: 0; }
@@ -269,15 +260,9 @@ body.is-home .hdr.is-solid { background: rgba(28, 4, 7, .92); border-bottom-colo
   .hero__static { display: block; position: absolute; inset: 0; }
   .hero__static img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 40%; }
   .hero__stage::after { background: linear-gradient(180deg, rgba(18, 2, 5, .55) 0%, rgba(18, 2, 5, .1) 30%, rgba(18, 2, 5, .55) 58%, rgba(18, 2, 5, .94) 100%); }
-  .band { position: relative; inset: auto; display: block; padding: 0; opacity: 1; }
-  .band:not(.band--open):not(.band--settle) { display: none; }
-  .band--open { position: absolute; top: calc(var(--hdr-h) + 1.25rem); left: var(--gutter); right: var(--gutter); }
-  .band--open .band__r { display: none; }
-  .band__l, .band__r { text-align: left; justify-self: auto; }
-  .band__l::before, .band__r::before { display: none; }
-  .band__logo { margin: 0; width: clamp(150px, 42vw, 240px); }
-  .band--settle .band__t--xl { font-size: clamp(2.6rem, 11vw, 4rem); max-width: 10ch; margin: 0; }
-  .band .w, .band .band__logo, .band .band__s, .band .band__sub, .band .band__cta { opacity: 1 !important; transform: none !important; }
+  .band { opacity: 1; bottom: 3rem; }
+  .band:not(.band--settle) { display: none; }
+  .band .w, .band .cap__idx, .band .cap__s, .band .cap__cta { opacity: 1 !important; transform: none !important; }
 }
 
 /* ---------- secções do átrio ---------- */
@@ -734,62 +719,28 @@ button.is-busy::after { content: ""; position: absolute; left: 50%; top: 50%; wi
 .drawer--nav .drawer__panel { overflow-y: auto; overscroll-behavior: contain; }
 .drawer__panel { padding-bottom: env(safe-area-inset-bottom); }
 
-/* hero estático: um só logótipo (o do cabeçalho); o título e a imagem chegam para a abertura */
-@media (prefers-reduced-motion: reduce) {
-  .band--open { display: none; }
-  .band--settle .band__s--lg { font-size: var(--t-md); }
-}
-@media (min-width: 721px) and (max-width: 1024px) and (orientation: portrait) and (prefers-reduced-motion: reduce) {
-  /* tablet ao alto: texto confinado à coluna esquerda, imagem a respirar */
-  .band--settle { max-width: 62%; }
-  .band--settle .band__t--xl { font-size: clamp(3.2rem, 8vw, 4.75rem); }
-}
-@media (orientation: landscape) and (max-height: 560px) and (prefers-reduced-motion: reduce) {
-  /* telemóvel deitado: composição horizontal, texto à esquerda e frasco à direita */
-  .hero__stage { justify-content: center; padding: calc(var(--hdr-h) + 1rem) var(--gutter) 1.5rem; }
-  .hero__static img { object-position: 50% 42%; }
-  .hero__stage::after { background: linear-gradient(90deg, rgba(18, 2, 5, .92) 0%, rgba(18, 2, 5, .7) 42%, rgba(18, 2, 5, .12) 78%); }
-  .band--settle { max-width: 58%; }
-  .band--settle .band__t--xl { font-size: clamp(2rem, 12vh, 3rem); }
-  .band--settle .band__s--lg { margin-top: .5rem; font-size: var(--t-sm); }
-  .band__cta { margin-top: 1rem; }
-  .band__cta .btn { min-height: 44px; padding-inline: 1.1rem; }
-}
-
-/* hero com scrub em ecrãs verticais e estreitos (telemóvel e tablet ao alto):
-   o frasco ocupa o centro; o título sobe para o topo e o complemento desce para a base */
+/* hero ao alto (telemóvel e tablet): o mesmo bloco no canto inferior esquerdo, à largura do ecrã */
 @media (prefers-reduced-motion: no-preference) and (orientation: portrait) {
   .hero { height: 460vh; }
-  .band { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; justify-items: center; align-items: start; text-align: center; padding: calc(var(--hdr-h) + 2.25rem) var(--gutter) calc(11svh + env(safe-area-inset-bottom)); }
-  .band__l, .band__r { grid-column: 1; justify-self: center; text-align: center; }
-  .band__l { grid-row: 1; }
-  .band__r { grid-row: 3; align-self: end; }
-  .band__l .band__t, .band__t, .band__s { margin-inline: auto; }
-  .band__t { font-size: clamp(1.65rem, 6.8vw, 2.6rem); max-width: 16ch; }
-  .band__t--xl { font-size: clamp(2.6rem, 11.5vw, 4.5rem); max-width: 11ch; }
-  .band__s { font-size: var(--t-md); max-width: 32ch; }
-  .band__s--lg { font-size: clamp(1.05rem, 4.2vw, 1.35rem); }
-  .band__cta { justify-content: center; }
-  .band__l::before, .band__r::before { inset: -35% -14%; }
-  /* o logótipo já está no cabeçalho: a abertura fica só com a frase, na base */
-  .band--open .band__l { display: none; }
-  .hero__stage::after { background: linear-gradient(180deg, rgba(18, 2, 5, .62) 0%, rgba(18, 2, 5, 0) 26%, rgba(18, 2, 5, 0) 58%, rgba(18, 2, 5, .78) 100%); }
+  .band { bottom: calc(10svh + env(safe-area-inset-bottom)); }
+  /* o frasco ocupa a largura toda: a base escurece para o texto assentar sobre fundo escuro */
+  .hero__stage::after { background: linear-gradient(180deg, rgba(18, 2, 5, .55) 0%, rgba(18, 2, 5, 0) 16%, rgba(18, 2, 5, 0) 44%, rgba(18, 2, 5, .82) 72%, rgba(18, 2, 5, .94) 100%); }
+  .band { text-shadow: 0 1px 10px rgba(18, 2, 5, .85); }
   .hero__rail { right: .85rem; height: 18vh; }
   .hero__rail .dmd { transform: translateY(calc(var(--p, 0) * 18vh - 50%)); }
   .hero__cue { bottom: calc(2.5svh + env(safe-area-inset-bottom)); }
 }
-@media (prefers-reduced-motion: no-preference) and (max-width: 420px) {
-  .band__cta { display: grid; justify-items: stretch; width: min(100%, 300px); margin-inline: auto; }
+@media (max-width: 420px) {
+  .cap__t { font-size: 1.3125rem; }
+  .cap__s { font-size: .875rem; }
 }
-/* telemóvel deitado com scrub: texto contido nas colunas laterais do frasco */
-@media (prefers-reduced-motion: no-preference) and (orientation: landscape) and (max-height: 560px) {
-  .band { padding: calc(var(--hdr-h) + .5rem) var(--gutter) 1rem; column-gap: 1.25rem; }
-  .band__t { font-size: clamp(1.1rem, 6.5vh, 1.6rem); }
-  .band__t--xl { font-size: clamp(1.6rem, 10vh, 2.6rem); }
-  .band__s, .band__s--lg { margin-top: .4rem; font-size: var(--t-sm); }
-  .band__logo { width: clamp(130px, 22vw, 200px); }
-  .band__cta { margin-top: .75rem; gap: .5rem; }
-  .band__cta .btn { min-height: 44px; padding-inline: 1rem; font-size: var(--t-xs); }
+/* telemóvel deitado: bloco mais compacto, sempre abaixo do cabeçalho */
+@media (orientation: landscape) and (max-height: 560px) {
+  .band { bottom: 1rem; width: min(20rem, 42%); }
+  .cap__idx { margin-bottom: .5rem; }
+  .cap__t { font-size: clamp(1.0625rem, 5.5vh, 1.375rem); }
+  .cap__s { margin-top: .4rem; font-size: .8125rem; line-height: 1.5; }
+  .cap__cta { margin-top: .75rem; }
 }
 
 /* colecção: carrossel com encaixe no telemóvel; grelha desfasada no tablet */
@@ -945,7 +896,6 @@ body:has(.buybar) .ftr__base { padding-bottom: calc(5.5rem + env(safe-area-inset
 /* ecrãs muito largos: mais ar à volta, sem esticar as linhas de texto */
 @media (min-width: 1680px) {
   :root { --maxw: 1520px; --t-hero: clamp(4.5rem, 4.6vw, 6rem); }
-  .band__t { font-size: clamp(2.75rem, 2.4vw, 3.25rem); }
 }
 
 /* ---------- movimento reduzido: estado final, sem animações ---------- */

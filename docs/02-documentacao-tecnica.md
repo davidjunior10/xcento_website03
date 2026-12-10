@@ -87,7 +87,7 @@ Segue o pipeline da skill 10k-websites:
 
 - O vídeo (`public/assets/videos/hero-scrub.mp4`, reencodado sem áudio e com fotogramas-chave frequentes, cerca de 3 por segundo, para procuras rápidas) é descarregado em blob com anel de progresso; o poster aparece primeiro.
 - O scroll define um alvo; a posição segue-o com interpolação independente da taxa de fotogramas; as procuras no vídeo são serializadas (nunca mais de uma pendente).
-- Quatro bandas de texto aparecem e saem em intervalos do scroll com transições suaves, cada uma com scrim próprio. Contraste medido no pior fotograma de cada banda: 5,84:1 a 8,56:1.
+- Quatro capítulos de legenda partilham o mesmo bloco no canto inferior esquerdo (índice 01–04, título, texto de apoio e, no último, os botões). Cada capítulo substitui o anterior no mesmo lugar, com as palavras a subir uma a uma. Tamanhos contidos (título de 22 a 30 px, apoio de 15 px, índice de 12 px); um degradê escurece só o canto do texto e, nos ecrãs ao alto, a base.
 - O scrub funciona em todos os dispositivos (desktop, tablet e telemóvel, ao alto ou deitado). A fonte é o ficheiro original `Video scroll.mp4` (cópia em `assets-src/video/scroll-video-original.mp4`).
 - Há duas versões do vídeo. Ecrãs tácteis ou com 900 px ou menos recebem `hero-scrub-m.mp4` (540×960, um fotograma-chave a cada 4, 3,3 MB), mais leve e com procuras mais rápidas. Os restantes recebem `hero-scrub.mp4` (720×1280, 5,5 MB).
 - Em ecrãs ao alto, o título sobe para o topo e o complemento desce para a base, deixando o frasco no centro, e o hero tem 460vh em vez de 600vh. Em paisagem baixa, o texto fica nas colunas laterais com tamanhos reduzidos.

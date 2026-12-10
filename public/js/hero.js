@@ -30,14 +30,13 @@ function init() {
   const bandEls = [...hero.querySelectorAll('[data-band]')];
   const bands = bandEls.map((node, i) => {
     const a = Number(node.dataset.a), b = Number(node.dataset.b);
-    const fx = node.dataset.fx;
+
     const words = [...node.querySelectorAll('.w')];
     const rand = rng(1009 + i * 97);
     // limiares por palavra, decididos uma vez (semente fixa: iguais em cada visita)
     words.forEach((w, j) => {
       const th = words.length > 1 ? (j / (words.length - 1)) * 0.5 : 0;
       w.style.setProperty('--th', (th + rand() * 0.04).toFixed(3));
-      if (fx === 'weave') w.style.setProperty('--jy', `${(j % 2 ? 1 : -1) * (22 + rand() * 12)}px`);
     });
     return { node, a, b, first: i === 0, last: i === bandEls.length - 1, ramp: node.dataset.ramp ? Number(node.dataset.ramp) : 0, op: -1, k: -1 };
   });
