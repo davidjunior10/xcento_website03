@@ -23,7 +23,7 @@ export async function startApp(): Promise<{ base: string; port: number; close: (
   const port = (server.address() as AddressInfo).port;
   return {
     base: `http://127.0.0.1:${port}`, port, root: ROOT,
-    close: async () => { await new Promise((r) => server.close(r)); try { rmSync(dir, { recursive: true, force: true }); } catch { /* Windows: a base de dados ainda aberta é apagada pelo sistema mais tarde */ } },
+    close: async () => { await new Promise((r) => server.close(r)); await (await import('../src/db/index.ts')).closeDb(); try { rmSync(dir, { recursive: true, force: true }); } catch { /* Windows: a base de dados ainda aberta é apagada pelo sistema mais tarde */ } },
   };
 }
 

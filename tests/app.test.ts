@@ -126,7 +126,7 @@ test('encomenda de visitante: criação, idempotência e acesso apenas do própr
   const b = await c.post('/api/orders', body);
   assert.equal(b.status, 200);
   assert.equal(b.data.code, a.data.code, 'o mesmo pedido não cria duas encomendas');
-  const row = db.getDb().prepare('SELECT status, total_cents, user_id FROM orders WHERE code = ?').get(a.data.code) as { status: string; total_cents: number; user_id: string | null };
+  const row = await db.db.get('SELECT status, total_cents, user_id FROM orders WHERE code = ?', a.data.code) as { status: string; total_cents: number; user_id: string | null };
   assert.equal(row.status, 'aguarda_pagamento', 'campos extra ignorados');
   assert.equal(row.total_cents, 1284000);
   assert.equal(row.user_id, null);
@@ -152,14 +152,14 @@ test('encomenda: validação no servidor (telefone, província, termos, método 
 });
 
 test('stock: actualização atómica e recusa acima do disponível', async () => {
-  db.getDb().prepare("UPDATE products SET stock = 1 WHERE slug = 'red-hipnoz'").run();
+  await db.db.run("UPDATE products SET stock = 1 WHERE slug = 'red-hipnoz'");
   const c = new Client(app.base);
   assert.equal((await c.post('/api/orders', orderBody([{ slug: 'red-hipnoz', qty: 2 }]))).status, 409);
   assert.equal((await c.post('/api/orders', orderBody([{ slug: 'red-hipnoz', qty: 1 }]))).status, 201);
   assert.equal((await c.post('/api/orders', orderBody([{ slug: 'red-hipnoz', qty: 1 }]))).status, 409);
   const page = await (await c.get('/produto/red-hipnoz')).text();
   assert.match(page, /Esgotado/);
-  db.getDb().prepare("UPDATE products SET stock = NULL WHERE slug = 'red-hipnoz'").run();
+  await db.db.run("UPDATE products SET stock = NULL WHERE slug = 'red-hipnoz'");
 });
 
 // ---------- autenticação ----------
@@ -198,9 +198,9 @@ test('autorização: um cliente nunca vê nem altera dados de outro (404)', asyn
   const a = await registerAndLogin('dono');
   const b = await registerAndLogin('intruso');
   assert.equal((await a.post('/api/account/addresses', { label: 'Casa', recipient: 'Pessoa A', phone: '923456789', province: 'Luanda', municipality: 'Belas', neighborhood: '', street: 'Rua A, 1', reference: '' })).status, 201);
-  const addr = db.getDb().prepare('SELECT a.id FROM addresses a JOIN users u ON u.id = a.user_id WHERE u.email = ?').get(email('dono')) as { id: string };
+  const addr = await db.db.get('SELECT a.id FROM addresses a JOIN users u ON u.id = a.user_id WHERE u.email = ?', email('dono')) as { id: string };
   assert.equal((await b.send('DELETE', `/api/account/addresses/${addr.id}`)).status, 404);
-  assert.ok(db.getDb().prepare('SELECT 1 FROM addresses WHERE id = ?').get(addr.id), 'morada intacta');
+  assert.ok(await db.db.get('SELECT 1 FROM addresses WHERE id = ?', addr.id), 'morada intacta');
   const o = await a.post('/api/orders', orderBody([{ slug: 'black-bonsoir', qty: 1 }]));
   assert.equal(o.status, 201);
   assert.equal((await a.get(`/conta/encomendas/${o.data.code}`)).status, 200);
@@ -222,17 +222,17 @@ test('área de administração: invisível para clientes; estados com transiçõ
   const o = await cust.post('/api/orders', orderBody([{ slug: 'black-orkid', qty: 1 }]));
   assert.equal((await cust.post(`/api/admin/orders/${o.data.code}/status`, { status: 'pago' })).status, 404);
   const admin = await registerAndLogin('gestao');
-  db.getDb().prepare("UPDATE users SET role = 'admin' WHERE email = ?").run(email('gestao'));
+  await db.db.run("UPDATE users SET role = 'admin' WHERE email = ?", email('gestao'));
   assert.equal((await admin.get('/admin')).status, 200);
   assert.equal((await admin.post(`/api/admin/orders/${o.data.code}/status`, { status: 'entregue' })).status, 409, 'salto de estado recusado');
   assert.equal((await admin.post(`/api/admin/orders/${o.data.code}/delivery`, { amount: '2.500,00' })).status, 200);
-  const row = db.getDb().prepare('SELECT delivery_cents, total_cents FROM orders WHERE code = ?').get(o.data.code) as { delivery_cents: number; total_cents: number };
+  const row = await db.db.get('SELECT delivery_cents, total_cents FROM orders WHERE code = ?', o.data.code) as { delivery_cents: number; total_cents: number };
   assert.equal(row.delivery_cents, 250000);
   assert.equal(row.total_cents, 1602860 + 250000);
   assert.equal((await admin.post(`/api/admin/orders/${o.data.code}/status`, { status: 'pago' })).status, 200);
   assert.equal((await admin.post(`/api/admin/orders/${o.data.code}/delivery`, { amount: '1' })).status, 409, 'entrega fixa depois do pagamento');
   // despromovido: perde o acesso de imediato (papel relido da base de dados)
-  db.getDb().prepare("UPDATE users SET role = 'customer' WHERE email = ?").run(email('gestao'));
+  await db.db.run("UPDATE users SET role = 'customer' WHERE email = ?", email('gestao'));
   assert.equal((await admin.get('/admin')).status, 404);
 });
 
@@ -276,21 +276,21 @@ test('webhook de pagamento: assinatura, anti-replay, idempotência e valor', asy
   assert.equal(o.status, 201, JSON.stringify(o.data));
   const url = app.base + '/api/payments/webhook/multicaixa';
   const send = (s: ReturnType<typeof signed>) => fetch(url, { method: 'POST', headers: s.headers, body: s.raw });
-  const status = () => (db.getDb().prepare('SELECT status FROM orders WHERE code = ?').get(o.data.code) as { status: string }).status;
+  const status = async () => (await db.db.get('SELECT status FROM orders WHERE code = ?', o.data.code) as { status: string }).status;
 
   assert.equal((await send(signed({ id: 'ev-1', reference: o.data.code, amount: 1284000, status: 'paid' }, { secret: 'outro-segredo' }))).status, 401);
   assert.equal((await send(signed({ id: 'ev-2', reference: o.data.code, amount: 1284000, status: 'paid' }, { ts: Math.floor(Date.now() / 1000) - 900 }))).status, 401, 'carimbo antigo');
   const tampered = signed({ id: 'ev-3', reference: o.data.code, amount: 1, status: 'paid' });
   assert.equal((await fetch(url, { method: 'POST', headers: tampered.headers, body: tampered.raw.replace('"amount":1', '"amount":1284000') })).status, 401, 'corpo alterado');
-  assert.equal(status(), 'aguarda_pagamento');
+  assert.equal(await status(), 'aguarda_pagamento');
 
   assert.equal((await send(signed({ id: 'ev-4', reference: o.data.code, amount: 999, status: 'paid' }))).status, 200);
-  assert.equal(status(), 'aguarda_pagamento', 'valor divergente não confirma');
+  assert.equal(await status(), 'aguarda_pagamento', 'valor divergente não confirma');
   const good = signed({ id: 'ev-5', reference: o.data.code, amount: 1284000, status: 'paid' });
   assert.equal((await send(good)).status, 200);
-  assert.equal(status(), 'pago');
+  assert.equal(await status(), 'pago');
   assert.equal((await send(good)).status, 200, 'repetição aceite sem efeito');
-  const events = db.getDb().prepare("SELECT COUNT(*) AS n FROM order_events oe JOIN orders o ON o.id = oe.order_id WHERE o.code = ? AND oe.status = 'pago'").get(o.data.code) as { n: number };
+  const events = await db.db.get("SELECT COUNT(*) AS n FROM order_events oe JOIN orders o ON o.id = oe.order_id WHERE o.code = ? AND oe.status = 'pago'", o.data.code) as { n: number };
   assert.equal(events.n, 1);
   assert.equal((await fetch(app.base + '/api/payments/webhook/transferencia', { method: 'POST', body: '{}' })).status, 404);
 });
@@ -302,7 +302,7 @@ test('contacto: honeypot, campos permitidos e limites', async () => {
   assert.equal(ok.status, 201, JSON.stringify(ok.data));
   const bot = await c.post('/api/contact', { name: 'Bot', email: email('bot'), phone: '', subject: 'Encomenda', message: 'spam', website: 'http://spam' });
   assert.equal(bot.status, 200);
-  const n = db.getDb().prepare('SELECT COUNT(*) AS n FROM contact_messages WHERE email = ?').get(email('bot')) as { n: number };
+  const n = await db.db.get('SELECT COUNT(*) AS n FROM contact_messages WHERE email = ?', email('bot')) as { n: number };
   assert.equal(n.n, 0, 'mensagem do robô descartada');
   assert.equal((await c.post('/api/contact', { name: 'P', email: 'invalido', subject: 'x', message: '' })).status, 422);
   const big = await fetch(app.base + '/api/contact', { method: 'POST', headers: { 'content-type': 'application/json', cookie: c.cookieHeader(), 'x-csrf-token': c.csrf }, body: JSON.stringify({ message: 'x'.repeat(70 * 1024) }) });

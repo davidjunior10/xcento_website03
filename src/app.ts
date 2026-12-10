@@ -62,7 +62,7 @@ export function createApp(): (req: IncomingMessage, res: ServerResponse) => Prom
         throw new HttpError(503, READONLY_MESSAGE);
       }
 
-      loadSession(ctx);
+      await loadSession(ctx);
       ensureCsrf(ctx);
       if (STATE_CHANGING.has(ctx.method) && !CSRF_EXEMPT.test(ctx.path)) verifyCsrf(ctx);
 

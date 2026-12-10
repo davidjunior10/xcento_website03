@@ -1,6 +1,6 @@
 // Sessões no servidor (token aleatório em cookie HttpOnly; só o hash é guardado)
 // e protecção CSRF (token de duplo envio + verificação de Origin / Sec-Fetch-Site).
-import { getDb } from '../db/index.ts';
+import { db } from '../db/index.ts';
 import { config } from '../config.ts';
 import { COOKIE, setCookie, HttpError, type Ctx, type User } from '../http.ts';
 import { randomToken, sha256, safeEqual } from './crypto.ts';
@@ -8,44 +8,43 @@ import { randomToken, sha256, safeEqual } from './crypto.ts';
 const ABSOLUTE_TTL = 30 * 24 * 3600_000; // 30 dias
 const IDLE_TTL = 7 * 24 * 3600_000;      // 7 dias sem actividade
 
-export function loadSession(ctx: Ctx): void {
+export async function loadSession(ctx: Ctx): Promise<void> {
   const token = ctx.cookies[COOKIE.session];
   if (!token || token.length > 100) return;
   const hash = sha256(token);
   const now = Date.now();
-  const row = getDb().prepare(`
+  const row = await db.get(`
     SELECT s.last_seen_at, s.expires_at, u.id, u.email, u.name, u.phone, u.role
     FROM sessions s JOIN users u ON u.id = s.user_id
-    WHERE s.token_hash = ?`).get(hash) as
+    WHERE s.token_hash = ?`, hash) as
     | { last_seen_at: number; expires_at: number; id: string; email: string; name: string; phone: string; role: 'customer' | 'admin' }
     | undefined;
   if (!row) return;
   if (row.expires_at < now || now - row.last_seen_at > IDLE_TTL) {
-    getDb().prepare('DELETE FROM sessions WHERE token_hash = ?').run(hash);
+    await db.run('DELETE FROM sessions WHERE token_hash = ?', hash);
     return;
   }
   if (now - row.last_seen_at > 5 * 60_000) {
-    getDb().prepare('UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?').run(now, hash);
+    await db.run('UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?', now, hash);
   }
   ctx.user = { id: row.id, email: row.email, name: row.name, phone: row.phone, role: row.role };
   ctx.sessionHash = hash;
 }
 
 /** Cria uma sessão nova (novo identificador: impede session fixation) e roda o token CSRF. */
-export function createSession(ctx: Ctx, user: User): void {
-  if (ctx.sessionHash) getDb().prepare('DELETE FROM sessions WHERE token_hash = ?').run(ctx.sessionHash);
+export async function createSession(ctx: Ctx, user: User): Promise<void> {
+  if (ctx.sessionHash) await db.run('DELETE FROM sessions WHERE token_hash = ?', ctx.sessionHash);
   const token = randomToken();
   const now = Date.now();
-  getDb().prepare('INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?,?,?,?,?)')
-    .run(sha256(token), user.id, now, now, now + ABSOLUTE_TTL);
+  await db.run('INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?,?,?,?,?)', sha256(token), user.id, now, now, now + ABSOLUTE_TTL);
   setCookie(ctx, COOKIE.session, token, { maxAge: ABSOLUTE_TTL / 1000 });
   ctx.user = user;
   ctx.sessionHash = sha256(token);
   rotateCsrf(ctx);
 }
 
-export function destroySession(ctx: Ctx): void {
-  if (ctx.sessionHash) getDb().prepare('DELETE FROM sessions WHERE token_hash = ?').run(ctx.sessionHash);
+export async function destroySession(ctx: Ctx): Promise<void> {
+  if (ctx.sessionHash) await db.run('DELETE FROM sessions WHERE token_hash = ?', ctx.sessionHash);
   setCookie(ctx, COOKIE.session, '', { maxAge: 0 });
   ctx.user = null;
   ctx.sessionHash = null;
@@ -53,8 +52,8 @@ export function destroySession(ctx: Ctx): void {
 }
 
 /** Termina todas as sessões de um utilizador (troca/recuperação de palavra-passe). */
-export function destroyAllSessions(userId: string): void {
-  getDb().prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+export async function destroyAllSessions(userId: string): Promise<void> {
+  await db.run('DELETE FROM sessions WHERE user_id = ?', userId);
 }
 
 // ---------- CSRF ----------
@@ -98,9 +97,9 @@ export function requireUser(ctx: Ctx): User {
 }
 
 /** O papel é relido da base de dados em cada operação administrativa. */
-export function requireAdmin(ctx: Ctx): User {
+export async function requireAdmin(ctx: Ctx): Promise<User> {
   const u = requireUser(ctx);
-  const row = getDb().prepare('SELECT role FROM users WHERE id = ?').get(u.id) as { role: string } | undefined;
+  const row = await db.get('SELECT role FROM users WHERE id = ?', u.id) as { role: string } | undefined;
   if (!row || row.role !== 'admin') throw new HttpError(404, 'Página não encontrada.');
   return u;
 }

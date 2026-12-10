@@ -5,7 +5,7 @@ import { openDb } from '../src/db/index.ts';
 import { createApp } from '../src/app.ts';
 
 // A base de dados abre uma vez por instância (em /tmp na Vercel; o catálogo é semeado no arranque).
-openDb(config.databasePath);
+openDb(config.databasePath, config.databaseUrl);
 const app = createApp();
 
 export default function handler(req, res) {

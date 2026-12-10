@@ -1,10 +1,10 @@
-// Ponto de entrada: abre a base de dados, aplica migrações e começa a servir.
+// Ponto de entrada: abre a base de dados (Postgres se DATABASE_URL existir; senão SQLite com migrações) e começa a servir.
 import { createServer } from 'node:http';
 import { config } from './src/config.ts';
 import { openDb } from './src/db/index.ts';
 import { createApp } from './src/app.ts';
 
-openDb(config.databasePath);
+openDb(config.databasePath, config.databaseUrl);
 const server = createServer(createApp());
 
 // Limites de tempo contra ligações lentas (slowloris).

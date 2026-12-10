@@ -1,5 +1,5 @@
 // Leitura do catálogo. Projecta apenas os campos que a interface precisa.
-import { getDb } from './index.ts';
+import { db } from './index.ts';
 
 export type ProductRow = {
   id: string; slug: string; name: string; category_id: string; category_slug: string; category_name: string;
@@ -40,7 +40,7 @@ const SORTS = {
   relevancia: 'p.featured DESC, p.position ASC',
   'preco-asc': 'COALESCE(p.promo_price_cents, p.price_cents) ASC',
   'preco-desc': 'COALESCE(p.promo_price_cents, p.price_cents) DESC',
-  nome: 'p.name COLLATE NOCASE ASC',
+  nome: 'lower(p.name) ASC',
   volume: 'p.volume_ml DESC',
 } as const;
 export type SortKey = keyof typeof SORTS;
@@ -50,7 +50,7 @@ function escapeLike(s: string): string {
   return s.replace(/[\\%_]/g, (m) => '\\' + m);
 }
 
-export function listProducts(opts: { q?: string; category?: string; sort?: SortKey; page?: number; perPage?: number } = {}): { items: Product[]; total: number; page: number; pages: number } {
+export async function listProducts(opts: { q?: string; category?: string; sort?: SortKey; page?: number; perPage?: number } = {}): Promise<{ items: Product[]; total: number; page: number; pages: number }> {
   const where: string[] = ['p.active = 1'];
   const args: (string | number)[] = [];
   if (opts.q) {
@@ -61,40 +61,38 @@ export function listProducts(opts: { q?: string; category?: string; sort?: SortK
   if (opts.category) { where.push('c.slug = ?'); args.push(opts.category); }
   const order = SORTS[opts.sort && opts.sort in SORTS ? opts.sort : 'relevancia'];
   const perPage = Math.min(48, Math.max(1, opts.perPage ?? 12));
-  const total = (getDb().prepare(`SELECT COUNT(*) AS n FROM products p JOIN categories c ON c.id = p.category_id WHERE ${where.join(' AND ')}`).get(...args) as { n: number }).n;
+  const total = (await db.get(`SELECT COUNT(*) AS n FROM products p JOIN categories c ON c.id = p.category_id WHERE ${where.join(' AND ')}`, ...args) as { n: number }).n;
   const pages = Math.max(1, Math.ceil(total / perPage));
   const page = Math.min(pages, Math.max(1, Math.floor(opts.page ?? 1)));
-  const rows = getDb().prepare(`${BASE} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`)
-    .all(...args, perPage, (page - 1) * perPage) as ProductRow[];
+  const rows = await db.all(`${BASE} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`, ...args, perPage, (page - 1) * perPage) as ProductRow[];
   return { items: rows.map((r) => decorate(r)), total, page, pages };
 }
 
-export function getProductBySlug(slug: string): Product | null {
-  const row = getDb().prepare(`${BASE} WHERE p.slug = ? AND p.active = 1`).get(slug) as ProductRow | undefined;
+export async function getProductBySlug(slug: string): Promise<Product | null> {
+  const row = await db.get(`${BASE} WHERE p.slug = ? AND p.active = 1`, slug) as ProductRow | undefined;
   return row ? decorate(row) : null;
 }
 
-export function getProductsByIds(ids: string[]): Product[] {
+export async function getProductsByIds(ids: string[]): Promise<Product[]> {
   if (!ids.length) return [];
   const ph = ids.map(() => '?').join(',');
-  return (getDb().prepare(`${BASE} WHERE p.id IN (${ph})`).all(...ids) as ProductRow[]).map((r) => decorate(r));
+  return (await db.all(`${BASE} WHERE p.id IN (${ph})`, ...ids) as ProductRow[]).map((r) => decorate(r));
 }
 
-export function getProductsBySlugs(slugs: string[]): Product[] {
+export async function getProductsBySlugs(slugs: string[]): Promise<Product[]> {
   if (!slugs.length) return [];
   const ph = slugs.map(() => '?').join(',');
-  return (getDb().prepare(`${BASE} WHERE p.slug IN (${ph}) AND p.active = 1`).all(...slugs) as ProductRow[]).map((r) => decorate(r));
+  return (await db.all(`${BASE} WHERE p.slug IN (${ph}) AND p.active = 1`, ...slugs) as ProductRow[]).map((r) => decorate(r));
 }
 
-export function relatedProducts(p: Product, limit = 3): Product[] {
-  return (getDb().prepare(`${BASE} WHERE p.active = 1 AND p.id != ? ORDER BY (p.category_id = ?) DESC, p.position ASC LIMIT ?`)
-    .all(p.id, p.category_id, limit) as ProductRow[]).map((r) => decorate(r));
+export async function relatedProducts(p: Product, limit = 3): Promise<Product[]> {
+  return (await db.all(`${BASE} WHERE p.active = 1 AND p.id != ? ORDER BY (p.category_id = ?) DESC, p.position ASC LIMIT ?`, p.id, p.category_id, limit) as ProductRow[]).map((r) => decorate(r));
 }
 
-export function listCategories(): { slug: string; name: string; description: string; count: number }[] {
-  return getDb().prepare(`SELECT c.slug, c.name, c.description, COUNT(p.id) AS count
+export async function listCategories(): Promise<{ slug: string; name: string; description: string; count: number }[]> {
+  return await db.all(`SELECT c.slug, c.name, c.description, COUNT(p.id) AS count
     FROM categories c LEFT JOIN products p ON p.category_id = c.id AND p.active = 1
-    GROUP BY c.id ORDER BY c.position`).all() as { slug: string; name: string; description: string; count: number }[];
+    GROUP BY c.id ORDER BY c.position`, ) as { slug: string; name: string; description: string; count: number }[];
 }
 
 /** Campos seguros para a API pública. */

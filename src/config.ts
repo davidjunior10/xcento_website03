@@ -35,11 +35,14 @@ export const config = {
   host: env.HOST ?? '127.0.0.1',
   // Origem pública (esquema + host). Usada em canonical, Open Graph, sitemap e verificação de Origin.
   publicBaseUrl: (env.PUBLIC_BASE_URL || (vercelHost ? `https://${vercelHost}` : isProd ? required('PUBLIC_BASE_URL') : 'http://localhost:3000')).replace(/\/$/, ''),
+  // Postgres (Supabase): a ligação vem só do ambiente, nunca do código.
+  databaseUrl: env.DATABASE_URL || undefined,
   databasePath: env.DATABASE_PATH ? resolve(ROOT, env.DATABASE_PATH) : onVercel ? '/tmp/xcento.db' : resolve(ROOT, 'var/xcento.db'),
   onVercel,
   // Sem base de dados persistente, encomendas, contas e mensagens perder-se-iam: ficam desligadas
   // e o site diz-o claramente (nunca apresentar como real o que não fica guardado).
-  readOnlyCommerce: onVercel && env.ALLOW_EPHEMERAL_WRITES !== '1',
+  // Na Vercel sem base de dados persistente, encomendas e contas ficam desligadas (o SQLite em /tmp perde-se).
+  readOnlyCommerce: onVercel && !env.DATABASE_URL && env.ALLOW_EPHEMERAL_WRITES !== '1',
   // Só confiar em X-Forwarded-For quando existe um proxy configurado à frente.
   trustProxy: env.TRUST_PROXY === '1' || onVercel,
   // Pagamentos: cada fornecedor só fica activo com a sua configuração completa.

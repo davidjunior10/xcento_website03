@@ -1,7 +1,7 @@
 // API JSON. Todas as rotas que alteram estado passam por verifyCsrf() em server.ts
 // (excepto webhooks, protegidos por assinatura HMAC).
 import { randomUUID } from 'node:crypto';
-import { getDb, tx } from '../db/index.ts';
+import { db, tx } from '../db/index.ts';
 import { listProducts, getProductsBySlugs, publicProduct } from '../db/catalog.ts';
 import { quote, createOrder, changeStatus, setDeliveryFee, ORDER_STATUSES, MAX_QTY, MAX_LINES, type OrderStatus } from '../db/orders.ts';
 import { getProvider } from '../payments/index.ts';
@@ -38,10 +38,10 @@ function parseKz(v: unknown): number | null {
 
 export function registerApi(r: Router): void {
   // ---------- catálogo ----------
-  r.get('/api/products', (ctx) => {
+  r.get('/api/products', async (ctx) => {
     const q = (ctx.url.searchParams.get('q') ?? '').trim().slice(0, 60);
     const slugs = (ctx.url.searchParams.get('slugs') ?? '').split(',').filter((s) => SLUG.test(s)).slice(0, 50);
-    const items = slugs.length ? getProductsBySlugs(slugs) : listProducts({ q, perPage: 8 }).items;
+    const items = slugs.length ? await getProductsBySlugs(slugs) : (await listProducts({ q, perPage: 8 })).items;
     json(ctx, 200, { items: items.map(publicProduct) });
   });
 
@@ -50,7 +50,7 @@ export function registerApi(r: Router): void {
       items: ITEMS_FIELD, province: { type: 'string', max: 40, optional: true },
     });
     if (!v.ok) invalid(v.errors);
-    json(ctx, 200, quote(v.data.items, v.data.province || undefined));
+    json(ctx, 200, await quote(v.data.items, v.data.province || undefined));
   });
 
   // ---------- encomendas ----------
@@ -83,7 +83,7 @@ export function registerApi(r: Router): void {
     if (!provider || !provider.enabled()) invalid({ paymentMethod: 'Método de pagamento indisponível.' });
 
     const phone = normalizePhone(d.phone);
-    const created = createOrder({
+    const created = await createOrder({
       items: d.items,
       customer: { name: d.name, email: d.email, phone },
       address: { province: d.province, municipality: d.municipality, neighborhood: d.neighborhood, street: d.street, reference: d.reference },
@@ -95,10 +95,9 @@ export function registerApi(r: Router): void {
     });
 
     if (ctx.user && d.saveAddress === true && !created.reused) {
-      const n = (getDb().prepare('SELECT COUNT(*) AS n FROM addresses WHERE user_id = ?').get(ctx.user.id) as { n: number }).n;
+      const n = (await db.get('SELECT COUNT(*) AS n FROM addresses WHERE user_id = ?', ctx.user.id) as { n: number }).n;
       if (n < 5) {
-        getDb().prepare('INSERT INTO addresses (id, user_id, label, recipient, phone, province, municipality, neighborhood, street, reference) VALUES (?,?,?,?,?,?,?,?,?,?)')
-          .run(randomUUID(), ctx.user.id, '', d.name, phone, d.province, d.municipality, d.neighborhood, d.street, d.reference);
+        await db.run('INSERT INTO addresses (id, user_id, label, recipient, phone, province, municipality, neighborhood, street, reference) VALUES (?,?,?,?,?,?,?,?,?,?)', randomUUID(), ctx.user.id, '', d.name, phone, d.province, d.municipality, d.neighborhood, d.street, d.reference);
       }
     }
     if (created.guestToken) {
@@ -117,20 +116,20 @@ export function registerApi(r: Router): void {
     const raw = await readBody(ctx.req, 32 * 1024);
     const ev = provider.verifyWebhook(raw, ctx.req.headers);
     if (!ev) throw new HttpError(401, 'Assinatura inválida.');
-    const processed = tx(() => {
-      const ins = getDb().prepare('INSERT OR IGNORE INTO payment_events (provider, event_id) VALUES (?, ?)').run(provider.id, ev.eventId);
+    const processed = await tx(async () => {
+      const ins = await db.run('INSERT OR IGNORE INTO payment_events (provider, event_id) VALUES (?, ?)', provider.id, ev.eventId);
       if (ins.changes === 0) return false; // já processado
-      const o = getDb().prepare('SELECT id, status, total_cents FROM orders WHERE code = ? AND payment_method = ?').get(ev.orderCode, provider.id) as
+      const o = await db.get('SELECT id, status, total_cents FROM orders WHERE code = ? AND payment_method = ?', ev.orderCode, provider.id) as
         | { id: string; status: string; total_cents: number } | undefined;
       if (!o) return true;
-      getDb().prepare('UPDATE payment_events SET order_id = ? WHERE provider = ? AND event_id = ?').run(o.id, provider.id, ev.eventId);
+      await db.run('UPDATE payment_events SET order_id = ? WHERE provider = ? AND event_id = ?', o.id, provider.id, ev.eventId);
       return o;
     });
     if (processed && typeof processed === 'object' && ev.status === 'pago' && processed.status === 'aguarda_pagamento') {
       if (ev.amountCents !== processed.total_cents) {
         console.warn(`[pagamentos] valor divergente na encomenda ${ev.orderCode}; não confirmada automaticamente.`);
       } else {
-        changeStatus(ev.orderCode, 'pago', `webhook:${provider.id}`, 'Pagamento confirmado pelo fornecedor');
+        await changeStatus(ev.orderCode, 'pago', `webhook:${provider.id}`, 'Pagamento confirmado pelo fornecedor');
       }
     }
     json(ctx, 200, { ok: true });
@@ -149,7 +148,7 @@ export function registerApi(r: Router): void {
     const hash = await hashPassword(v.data.password);
     const id = randomUUID();
     const phone = v.data.phone ? normalizePhone(v.data.phone) : '';
-    const r = getDb().prepare('INSERT OR IGNORE INTO users (id, email, password_hash, name, phone) VALUES (?,?,?,?,?)').run(id, v.data.email, hash, v.data.name, phone);
+    const r = await db.run('INSERT OR IGNORE INTO users (id, email, password_hash, name, phone) VALUES (?,?,?,?,?)', id, v.data.email, hash, v.data.name, phone);
     if (r.changes === 0) {
       // Conta já existe: o titular recebe um aviso (no máximo 3 por hora, para o e-mail não servir de arma);
       // quem fez o pedido não fica a saber.
@@ -169,17 +168,17 @@ export function registerApi(r: Router): void {
     });
     if (!v.ok) throw new HttpError(401, 'E-mail ou palavra-passe incorrectos.');
     limited(`login-acc:${v.data.email}`, LIMITS.loginAccount);
-    const row = getDb().prepare('SELECT id, email, name, phone, role, password_hash FROM users WHERE email = ?').get(v.data.email) as
+    const row = await db.get('SELECT id, email, name, phone, role, password_hash FROM users WHERE email = ?', v.data.email) as
       | (User & { password_hash: string }) | undefined;
     // Verificação contra um hash fictício quando a conta não existe: o tempo de resposta é o mesmo.
     const ok = await verifyPassword(v.data.password, row?.password_hash ?? await getDummyHash());
     if (!row || !ok) throw new HttpError(401, 'E-mail ou palavra-passe incorrectos.');
-    createSession(ctx, { id: row.id, email: row.email, name: row.name, phone: row.phone, role: row.role });
+    await createSession(ctx, { id: row.id, email: row.email, name: row.name, phone: row.phone, role: row.role });
     json(ctx, 200, { ok: true, next: safeNext(v.data.next) });
   });
 
-  r.post('/api/auth/logout', (ctx) => {
-    destroySession(ctx);
+  r.post('/api/auth/logout', async (ctx) => {
+    await destroySession(ctx);
     json(ctx, 200, { ok: true, next: '/' });
   });
 
@@ -189,13 +188,13 @@ export function registerApi(r: Router): void {
     limited(`reset:${ctx.ip}`, LIMITS.reset);
     const generic = { ok: true, message: 'Se existir uma conta com este e-mail, enviámos uma ligação para redefinir a palavra-passe.' };
     if (!hit(`reset-acc:${v.data.email}`, LIMITS.resetAccount)) return json(ctx, 200, generic);
-    const user = getDb().prepare('SELECT id FROM users WHERE email = ?').get(v.data.email) as { id: string } | undefined;
+    const user = await db.get('SELECT id FROM users WHERE email = ?', v.data.email) as { id: string } | undefined;
     if (user) {
       const token = randomToken();
-      tx(() => {
+      await tx(async () => {
         // Um novo pedido invalida os anteriores.
-        getDb().prepare('DELETE FROM password_resets WHERE user_id = ?').run(user.id);
-        getDb().prepare('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?,?,?)').run(sha256(token), user.id, Date.now() + 30 * 60_000);
+        await db.run('DELETE FROM password_resets WHERE user_id = ?', user.id);
+        await db.run('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?,?,?)', sha256(token), user.id, Date.now() + 30 * 60_000);
       });
       await sendMail({ to: v.data.email, subject: 'Redefinir a palavra-passe da Xcento Aromas', text: `Para escolher uma nova palavra-passe, abra esta ligação (válida durante 30 minutos):\n${config.publicBaseUrl}/conta/redefinir?token=${token}\n\nSe não pediu esta alteração, ignore este e-mail.` });
     } else {
@@ -211,18 +210,18 @@ export function registerApi(r: Router): void {
     });
     if (!v.ok) invalid(v.errors);
     const hash = await hashPassword(v.data.password);
-    const ok = tx(() => {
+    const ok = await tx(async () => {
       // Uso único e atómico: só a primeira utilização válida marca used_at.
-      const row = getDb().prepare('SELECT user_id FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?').get(sha256(v.data.token), Date.now()) as { user_id: string } | undefined;
+      const row = await db.get('SELECT user_id FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?', sha256(v.data.token), Date.now()) as { user_id: string } | undefined;
       if (!row) return null;
-      const upd = getDb().prepare('UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL').run(Date.now(), sha256(v.data.token));
+      const upd = await db.run('UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', Date.now(), sha256(v.data.token));
       if (upd.changes !== 1) return null;
-      getDb().prepare("UPDATE users SET password_hash = ?, password_changed_at = datetime('now') WHERE id = ?").run(hash, row.user_id);
-      getDb().prepare('DELETE FROM password_resets WHERE user_id = ?').run(row.user_id);
+      await db.run("UPDATE users SET password_hash = ?, password_changed_at = datetime('now') WHERE id = ?", hash, row.user_id);
+      await db.run('DELETE FROM password_resets WHERE user_id = ?', row.user_id);
       return row.user_id;
     });
     if (!ok) throw new HttpError(400, 'A ligação é inválida ou expirou. Peça uma nova.');
-    destroyAllSessions(ok);
+    await destroyAllSessions(ok);
     json(ctx, 200, { ok: true, message: 'Palavra-passe alterada. Já pode entrar.', next: '/conta/entrar' });
   });
 
@@ -233,7 +232,7 @@ export function registerApi(r: Router): void {
       name: { type: 'string', min: 2, max: 100 }, phone: { type: 'string', max: 20, pattern: PHONE_AO, optional: true },
     });
     if (!v.ok) invalid(v.errors);
-    getDb().prepare('UPDATE users SET name = ?, phone = ? WHERE id = ?').run(v.data.name, v.data.phone ? normalizePhone(v.data.phone) : '', u.id);
+    await db.run('UPDATE users SET name = ?, phone = ? WHERE id = ?', v.data.name, v.data.phone ? normalizePhone(v.data.phone) : '', u.id);
     json(ctx, 200, { ok: true, message: 'Perfil actualizado.' });
   });
 
@@ -242,11 +241,11 @@ export function registerApi(r: Router): void {
     limited(`pwchange:${u.id}`, LIMITS.loginAccount);
     const v = validate<{ current: string; password: string }>(await readJson(ctx), { current: { type: 'string', max: 128 }, password: PASSWORD_FIELD });
     if (!v.ok) invalid(v.errors);
-    const row = getDb().prepare('SELECT password_hash FROM users WHERE id = ?').get(u.id) as { password_hash: string };
+    const row = await db.get('SELECT password_hash FROM users WHERE id = ?', u.id) as { password_hash: string };
     if (!(await verifyPassword(v.data.current, row.password_hash))) invalid({ current: 'Palavra-passe incorrecta.' });
-    getDb().prepare("UPDATE users SET password_hash = ?, password_changed_at = datetime('now') WHERE id = ?").run(await hashPassword(v.data.password), u.id);
-    destroyAllSessions(u.id);
-    destroySession(ctx);
+    await db.run("UPDATE users SET password_hash = ?, password_changed_at = datetime('now') WHERE id = ?", await hashPassword(v.data.password), u.id);
+    await destroyAllSessions(u.id);
+    await destroySession(ctx);
     json(ctx, 200, { ok: true, message: 'Palavra-passe alterada. Entre novamente.', next: '/conta/entrar' });
   });
 
@@ -260,50 +259,48 @@ export function registerApi(r: Router): void {
     });
     if (!v.ok) invalid(v.errors);
     const d = v.data;
-    const added = tx(() => {
-      const n = (getDb().prepare('SELECT COUNT(*) AS n FROM addresses WHERE user_id = ?').get(u.id) as { n: number }).n;
+    const added = await tx(async () => {
+      const n = (await db.get('SELECT COUNT(*) AS n FROM addresses WHERE user_id = ?', u.id) as { n: number }).n;
       if (n >= 5) return false;
-      getDb().prepare('INSERT INTO addresses (id, user_id, label, recipient, phone, province, municipality, neighborhood, street, reference) VALUES (?,?,?,?,?,?,?,?,?,?)')
-        .run(randomUUID(), u.id, d.label, d.recipient, normalizePhone(d.phone), d.province, d.municipality, d.neighborhood, d.street, d.reference);
+      await db.run('INSERT INTO addresses (id, user_id, label, recipient, phone, province, municipality, neighborhood, street, reference) VALUES (?,?,?,?,?,?,?,?,?,?)', randomUUID(), u.id, d.label, d.recipient, normalizePhone(d.phone), d.province, d.municipality, d.neighborhood, d.street, d.reference);
       return true;
     });
     if (!added) throw new HttpError(409, 'Pode guardar até 5 moradas.');
     json(ctx, 201, { ok: true, message: 'Morada guardada.' });
   });
 
-  r.del('/api/account/addresses/:id', (ctx) => {
+  r.del('/api/account/addresses/:id', async (ctx) => {
     const u = requireUser(ctx);
     // A posse é verificada na própria instrução; morada de outro cliente → 404.
-    const res = getDb().prepare('DELETE FROM addresses WHERE id = ? AND user_id = ?').run(ctx.params.id, u.id);
+    const res = await db.run('DELETE FROM addresses WHERE id = ? AND user_id = ?', ctx.params.id, u.id);
     if (res.changes !== 1) throw new HttpError(404, 'Morada não encontrada.');
     json(ctx, 200, { ok: true });
   });
 
   // ---------- favoritos ----------
-  r.get('/api/favorites', (ctx) => {
+  r.get('/api/favorites', async (ctx) => {
     if (!ctx.user) return json(ctx, 200, { items: null });
-    const rows = getDb().prepare('SELECT p.slug FROM favorites f JOIN products p ON p.id = f.product_id WHERE f.user_id = ? ORDER BY f.created_at').all(ctx.user.id) as { slug: string }[];
+    const rows = await db.all('SELECT p.slug FROM favorites f JOIN products p ON p.id = f.product_id WHERE f.user_id = ? ORDER BY f.created_at', ctx.user.id) as { slug: string }[];
     json(ctx, 200, { items: rows.map((r) => r.slug) });
   });
-  r.put('/api/favorites/:slug', (ctx) => {
+  r.put('/api/favorites/:slug', async (ctx) => {
     const u = requireUser(ctx);
-    const [p] = SLUG.test(ctx.params.slug) ? getProductsBySlugs([ctx.params.slug]) : [];
+    const [p] = SLUG.test(ctx.params.slug) ? await getProductsBySlugs([ctx.params.slug]) : [];
     if (!p) throw new HttpError(404, 'Produto não encontrado.');
-    getDb().prepare('INSERT OR IGNORE INTO favorites (user_id, product_id) VALUES (?, ?)').run(u.id, p.id);
+    await db.run('INSERT OR IGNORE INTO favorites (user_id, product_id) VALUES (?, ?)', u.id, p.id);
     json(ctx, 200, { ok: true });
   });
-  r.del('/api/favorites/:slug', (ctx) => {
+  r.del('/api/favorites/:slug', async (ctx) => {
     const u = requireUser(ctx);
-    getDb().prepare('DELETE FROM favorites WHERE user_id = ? AND product_id = (SELECT id FROM products WHERE slug = ?)').run(u.id, ctx.params.slug);
+    await db.run('DELETE FROM favorites WHERE user_id = ? AND product_id = (SELECT id FROM products WHERE slug = ?)', u.id, ctx.params.slug);
     json(ctx, 200, { ok: true });
   });
   r.post('/api/favorites/merge', async (ctx) => {
     const u = requireUser(ctx);
     const v = validate<{ slugs: { slug: string }[] }>(await readJson(ctx), { slugs: { type: 'array', maxItems: 50, of: { slug: { type: 'string', max: 60, pattern: SLUG } } } });
     if (!v.ok) invalid(v.errors);
-    const prods = getProductsBySlugs(v.data.slugs.map((s) => s.slug));
-    const ins = getDb().prepare('INSERT OR IGNORE INTO favorites (user_id, product_id) VALUES (?, ?)');
-    for (const p of prods) ins.run(u.id, p.id);
+    const prods = await getProductsBySlugs(v.data.slugs.map((s) => s.slug));
+    for (const p of prods) await db.run('INSERT OR IGNORE INTO favorites (user_id, product_id) VALUES (?, ?)', u.id, p.id);
     json(ctx, 200, { ok: true });
   });
 
@@ -313,7 +310,7 @@ export function registerApi(r: Router): void {
     const v = validate<{ email: string; consent: boolean }>(await readJson(ctx), { email: { type: 'email' }, consent: { type: 'bool' } });
     if (!v.ok) invalid(v.errors);
     if (!v.data.consent) invalid({ consent: 'Confirme que aceita receber e-mails.' });
-    getDb().prepare('INSERT OR IGNORE INTO newsletter (email) VALUES (?)').run(v.data.email);
+    await db.run('INSERT OR IGNORE INTO newsletter (email) VALUES (?)', v.data.email);
     // Resposta idêntica quer o e-mail já exista quer não.
     json(ctx, 200, { ok: true, message: 'Obrigado. O seu e-mail ficou registado para as novidades da Xcento.' });
   });
@@ -331,33 +328,32 @@ export function registerApi(r: Router): void {
     });
     if (!v.ok) invalid(v.errors);
     const d = v.data;
-    getDb().prepare('INSERT INTO contact_messages (id, name, email, phone, subject, message) VALUES (?,?,?,?,?,?)')
-      .run(randomUUID(), d.name, d.email, d.phone ? normalizePhone(d.phone) : '', d.subject, d.message);
+    await db.run('INSERT INTO contact_messages (id, name, email, phone, subject, message) VALUES (?,?,?,?,?,?)', randomUUID(), d.name, d.email, d.phone ? normalizePhone(d.phone) : '', d.subject, d.message);
     json(ctx, 201, { ok: true, message: 'Mensagem enviada. A equipa Xcento responde em breve.' });
   });
 
   // ---------- administração ----------
   r.post('/api/admin/orders/:code/status', async (ctx) => {
-    const admin = requireAdmin(ctx);
+    const admin = await requireAdmin(ctx);
     const v = validate<{ status: OrderStatus; note: string }>(await readJson(ctx), {
       status: { type: 'enum', values: ORDER_STATUSES }, note: { type: 'string', max: 300, optional: true },
     });
     if (!v.ok) invalid(v.errors);
-    changeStatus(ctx.params.code, v.data.status, `admin:${admin.email}`, v.data.note);
+    await changeStatus(ctx.params.code, v.data.status, `admin:${admin.email}`, v.data.note);
     json(ctx, 200, { ok: true, message: 'Estado actualizado.' });
   });
 
   r.post('/api/admin/orders/:code/delivery', async (ctx) => {
-    const admin = requireAdmin(ctx);
+    const admin = await requireAdmin(ctx);
     const body = await readJson(ctx) as Record<string, unknown>;
     const cents = parseKz(body?.amount);
     if (cents === null || cents > 100_000_000) invalid({ amount: 'Indique um valor válido.' });
-    setDeliveryFee(ctx.params.code, cents!, `admin:${admin.email}`);
+    await setDeliveryFee(ctx.params.code, cents!, `admin:${admin.email}`);
     json(ctx, 200, { ok: true, message: 'Custo de entrega definido.' });
   });
 
   r.put('/api/admin/products/:id', async (ctx) => {
-    requireAdmin(ctx);
+    await requireAdmin(ctx);
     const body = await readJson(ctx) as Record<string, unknown>;
     const price = parseKz(body?.price);
     const promo = body?.promo === '' || body?.promo === undefined ? null : parseKz(body.promo);
@@ -370,8 +366,7 @@ export function registerApi(r: Router): void {
     if (Number.isNaN(stock)) errors.stock = 'Stock inválido.';
     if (Object.keys(errors).length) invalid(errors);
     const active = body?.active === true || body?.active === '1' ? 1 : 0;
-    const res = getDb().prepare("UPDATE products SET price_cents = ?, promo_price_cents = ?, stock = ?, active = ?, updated_at = datetime('now') WHERE id = ?")
-      .run(price, promo, stock, active, ctx.params.id);
+    const res = await db.run("UPDATE products SET price_cents = ?, promo_price_cents = ?, stock = ?, active = ?, updated_at = datetime('now') WHERE id = ?", price, promo, stock, active, ctx.params.id);
     if (res.changes !== 1) throw new HttpError(404, 'Produto não encontrado.');
     json(ctx, 200, { ok: true, message: 'Produto guardado.' });
   });

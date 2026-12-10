@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import { config } from '../src/config.ts';
-import { openDb, getDb } from '../src/db/index.ts';
+import { openDb, db, closeDb } from '../src/db/index.ts';
 import { hashPassword } from '../src/security/crypto.ts';
 
 const email = (process.env.ADMIN_EMAIL ?? '').trim().toLowerCase();
@@ -24,15 +24,15 @@ if (password.length < 12 || password.length > 128) {
   process.exit(1);
 }
 
-openDb(config.databasePath);
+openDb(config.databasePath, config.databaseUrl);
 const hash = await hashPassword(password);
-const db = getDb();
-const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: string } | undefined;
+const existing = await db.get<{ id: string }>('SELECT id FROM users WHERE email = ?', email);
 if (existing) {
-  db.prepare("UPDATE users SET role = 'admin', password_hash = ? WHERE id = ?").run(hash, existing.id);
-  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(existing.id);
+  await db.run("UPDATE users SET role = 'admin', password_hash = ? WHERE id = ?", hash, existing.id);
+  await db.run('DELETE FROM sessions WHERE user_id = ?', existing.id);
   console.log(`Conta ${email} promovida a administração (sessões anteriores terminadas).`);
 } else {
-  db.prepare("INSERT INTO users (id, email, password_hash, name, phone, role) VALUES (?,?,?,?,?,'admin')").run(randomUUID(), email, hash, name, '');
+  await db.run("INSERT INTO users (id, email, password_hash, name, phone, role) VALUES (?,?,?,?,?,'admin')", randomUUID(), email, hash, name, '');
   console.log(`Conta de administração criada: ${email}`);
 }
+await closeDb();

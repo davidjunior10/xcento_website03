@@ -1,10 +1,23 @@
-// Base de dados: SQLite nativo do Node (node:sqlite).
-// Todas as consultas usam parâmetros (?), nunca interpolação de valores.
+// Base de dados com duas implementações e a mesma interface assíncrona:
+// - Postgres (Supabase) quando existe DATABASE_URL: produção na Vercel, dados persistentes;
+// - SQLite nativo do Node (node:sqlite) nos restantes casos: desenvolvimento e testes.
+// Todas as consultas usam parâmetros (?), nunca interpolação de valores. No Postgres os ? passam a $1, $2…
 // Identificadores expostos ao público são UUIDv4 (não sequenciais).
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import postgres from 'postgres';
+
+export type Param = string | number | null;
+export type RunResult = { changes: number };
+export interface Queryable {
+  all<T = any>(sql: string, ...params: Param[]): Promise<T[]>;
+  get<T = any>(sql: string, ...params: Param[]): Promise<T | undefined>;
+  run(sql: string, ...params: Param[]): Promise<RunResult>;
+}
+type Backend = Queryable & { kind: 'sqlite' | 'postgres'; transaction<T>(fn: (q: Queryable) => Promise<T>): Promise<T>; close(): Promise<void> };
 
 const MIGRATIONS: string[] = [
   // 001: esquema inicial
@@ -165,16 +178,16 @@ const MIGRATIONS: string[] = [
   `,
 ];
 
-let db: DatabaseSync | null = null;
+let backend: Backend | null = null;
+const txStore = new AsyncLocalStorage<Queryable>();
 
-export function openDb(path: string): DatabaseSync {
+function sqliteBackend(path: string): Backend {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const d = new DatabaseSync(path);
   d.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   d.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)');
   const row = d.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as { v: number | null };
-  const current = row.v ?? 0;
-  for (let i = current; i < MIGRATIONS.length; i++) {
+  for (let i = row.v ?? 0; i < MIGRATIONS.length; i++) {
     d.exec('BEGIN');
     try {
       d.exec(MIGRATIONS[i]);
@@ -186,27 +199,105 @@ export function openDb(path: string): DatabaseSync {
     }
   }
   seed(d);
-  db = d;
-  return d;
+  const q: Queryable = {
+    async all<T>(sql: string, ...p: Param[]) { return d.prepare(sql).all(...p) as T[]; },
+    async get<T>(sql: string, ...p: Param[]) { return d.prepare(sql).get(...p) as T | undefined; },
+    async run(sql: string, ...p: Param[]) { return { changes: Number(d.prepare(sql).run(...p).changes) }; },
+  };
+  // Uma só ligação: as transacções são feitas uma de cada vez.
+  let chain: Promise<unknown> = Promise.resolve();
+  return {
+    kind: 'sqlite', ...q,
+    transaction<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
+      const run = chain.then(async () => {
+        d.exec('BEGIN IMMEDIATE');
+        try {
+          const out = await fn(q);
+          d.exec('COMMIT');
+          return out;
+        } catch (e) {
+          d.exec('ROLLBACK');
+          throw e;
+        }
+      });
+      chain = run.catch(() => {});
+      return run;
+    },
+    async close() { d.close(); },
+  };
 }
 
-export function getDb(): DatabaseSync {
-  if (!db) throw new Error('Base de dados não inicializada');
-  return db;
+// Tradução do dialecto SQLite usado no código para Postgres (feita uma vez por instrução).
+const pgCache = new Map<string, string>();
+export function toPostgres(sql: string): string {
+  let out = pgCache.get(sql);
+  if (out) return out;
+  out = sql.replace(/datetime\('now'\)/g, 'public.utc_now_text()').replace(/\bLIKE\b/g, 'ILIKE');
+  if (/^\s*INSERT OR IGNORE INTO/i.test(out)) out = out.replace(/INSERT OR IGNORE INTO/i, 'INSERT INTO') + ' ON CONFLICT DO NOTHING';
+  let n = 0;
+  out = out.replace(/\?/g, () => `$${++n}`);
+  pgCache.set(sql, out);
+  return out;
 }
 
-/** Executa fn numa transacção de escrita (BEGIN IMMEDIATE evita corridas entre leitura e escrita). */
-export function tx<T>(fn: () => T): T {
-  const d = getDb();
-  d.exec('BEGIN IMMEDIATE');
-  try {
-    const out = fn();
-    d.exec('COMMIT');
-    return out;
-  } catch (e) {
-    d.exec('ROLLBACK');
-    throw e;
-  }
+function postgresBackend(url: string): Backend {
+  const sql = postgres(url, {
+    ssl: /localhost|127\.0\.0\.1/.test(url) ? false : 'require',
+    prepare: false,          // compatível com o pooler do Supabase (modo transacção)
+    max: 5,
+    idle_timeout: 20,
+    connect_timeout: 10,
+    // COUNT(*) e colunas bigint chegam como número, tal como no SQLite.
+    types: { bigint: { to: 20, from: [20], serialize: (x: number) => String(x), parse: (x: string) => Number(x) } },
+  });
+  const wrap = (s: postgres.Sql | postgres.TransactionSql): Queryable => ({
+    async all<T>(text: string, ...p: Param[]) { return [...await s.unsafe(toPostgres(text), p as never[])] as T[]; },
+    async get<T>(text: string, ...p: Param[]) { return (await s.unsafe(toPostgres(text), p as never[]))[0] as T | undefined; },
+    async run(text: string, ...p: Param[]) { return { changes: (await s.unsafe(toPostgres(text), p as never[])).count }; },
+  });
+  return {
+    kind: 'postgres', ...wrap(sql),
+    async transaction<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
+      return await sql.begin((t) => fn(wrap(t))) as T;
+    },
+    async close() { await sql.end({ timeout: 5 }); },
+  };
+}
+
+/** Abre a base de dados: Postgres se houver URL, senão SQLite no caminho indicado. */
+export function openDb(path: string, url?: string): void {
+  backend = url ? postgresBackend(url) : sqliteBackend(path);
+}
+
+export function dbKind(): 'sqlite' | 'postgres' {
+  if (!backend) throw new Error('Base de dados não inicializada');
+  return backend.kind;
+}
+
+export async function closeDb(): Promise<void> {
+  await backend?.close();
+  backend = null;
+}
+
+function current(): Queryable {
+  const t = txStore.getStore();
+  if (t) return t;
+  if (!backend) throw new Error('Base de dados não inicializada');
+  return backend;
+}
+
+/** Acesso à base de dados; dentro de tx() usa automaticamente a transacção em curso. */
+export const db: Queryable = {
+  all: (sql, ...p) => current().all(sql, ...p),
+  get: (sql, ...p) => current().get(sql, ...p),
+  run: (sql, ...p) => current().run(sql, ...p),
+};
+
+/** Executa fn numa transacção (no SQLite, BEGIN IMMEDIATE evita corridas entre leitura e escrita). */
+export async function tx<T>(fn: () => Promise<T>): Promise<T> {
+  if (txStore.getStore()) return fn();
+  if (!backend) throw new Error('Base de dados não inicializada');
+  return backend.transaction((q) => txStore.run(q, fn));
 }
 
 // Catálogo confirmado a partir dos materiais da marca (cartazes de Novembro de 2026).

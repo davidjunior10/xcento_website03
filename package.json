@@ -2,7 +2,7 @@
   "name": "xcento-store",
   "version": "1.0.0",
   "private": true,
-  "description": "Loja online Xcento Aromas (Angola). Node.js nativo, sem dependências de execução.",
+  "description": "Loja online Xcento Aromas (Angola). Node.js nativo; única dependência de execução: o controlador Postgres (postgres, sem sub-dependências).",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -17,5 +17,8 @@
   "devDependencies": {
     "@types/node": "^24.19.5",
     "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "postgres": "^3.4.11"
   }
 }
